@@ -32,17 +32,9 @@ SECTION
   2
 HEADER
   9
-$ACADVER
-  1
-AC1009
-  9
 $MEASUREMENT
  70
 1
-  9
-$LWDISPLAY
- 290
-0        <-- ВЫКЛЮЧАЕТ ОТОБРАЖЕНИЕ ТОЛЩИНЫ ДЛЯ ВСЕХ САПР
   0
 ENDSEC
   0
