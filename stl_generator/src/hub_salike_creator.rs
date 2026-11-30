@@ -35,10 +35,10 @@ const COS0: f32 = 0.9396926;
 const TAN0: f32 = 0.36397022;
 const T0: f32 = 0.01490438;
 
-//const GEAR_ERR: f32 = 0.06;
-//const ERR: f32 = 0.1;
-const GEAR_ERR: f32 = 0.00;
-const ERR: f32 = 0.0;
+const GEAR_ERR: f32 = 0.06;
+const ERR: f32 = 0.1;
+//const GEAR_ERR: f32 = 0.00;
+//const ERR: f32 = 0.0;
 const GAP: f32 = 0.1;
 
 const BALL: f32 = 4.76;
@@ -517,8 +517,8 @@ mod config {
       };
 
       let carrier = Carrier {
-        part_bottom: part_block1 + 4010,
         part_top: part_block1 + 4000,
+        part_bottom: part_block1 + 4010,
         part_conn: part_block1 + 4020,
         part_sat_axle: part_block1 + 4030,
         axle_r: sat1_thick * 0.5,
@@ -546,8 +546,8 @@ mod config {
       };
 
       let inner_clutch = SimpleClutch {
-        part_bottom_stable: input.part_driver,
-        part_bottom_shifting: input.part_driver + 1,
+        part_bottom_stable: block1.carrier.part_bottom + 2,
+        part_bottom_shifting: block1.carrier.part_bottom + 3,
         part_top_stable: block1.carrier.part_bottom,
         part_top_shifting: block1.carrier.part_bottom + 1,
 
@@ -1276,12 +1276,17 @@ impl HubSaLikeCreator {
       },
       Section { kind: SectionKind::Z(config.output_ps.z1 + 3.0), name: "output_ps".to_owned() },
     ];
-    let output_ps =
-      PawlSystem::new(config.output_ps.contact_r, 9.0, config.output_ps.z1, config.output_ps.z2, 10)
-        .revert()
-        .spring_pos(1)
-        .oz2(config.output_ps.z2 - 0.5 - SPRING_W)
-        .r_out(config.output_ps.contact_r + 5.0);
+    let output_ps = PawlSystem::new(
+      config.output_ps.contact_r,
+      9.0,
+      config.output_ps.z1,
+      config.output_ps.z2,
+      10,
+    )
+    .revert()
+    .spring_pos(1)
+    .oz2(config.output_ps.z2 - 0.5 - SPRING_W)
+    .r_out(config.output_ps.contact_r + 5.0);
     let inner_ps =
       PawlSystem::new(config.inner_ps.contact_r, 9.0, config.inner_ps.z1, config.inner_ps.z2, 6)
         .revert()
@@ -1340,6 +1345,17 @@ impl HubSaLikeCreator {
       if r < 2.5 + GAP + ERR {
         return 0;
       }
+
+      if z.abs() > OLD * 0.5 - NUTW {
+        let a = (f32::atan2(pos.y, pos.x) / (2.0 * PI)).rem_euclid(1.0);
+        let az = (z / 1.5).rem_euclid(1.0);
+        let da = (a - az).rem_euclid(1.0);
+        let da = (da - 0.5).abs() - 0.5;
+        if r > f32::max(4.2, 3.9 + 2.0 * da.abs()) - ERR {
+          return 0;
+        }
+      }
+
       if r < AXLE_F - ERR {
         return axle.part_axle;
       }
@@ -1522,7 +1538,11 @@ impl HubSaLikeCreator {
       return i.part_driver;
     }
 
-    if r > bri - 3.0 + ERR && r < bri - 1.0 - ERR && z > i.sbear_z2 + ERR && z < i.driver_z2 - ERR {
+    if r > config.inner_clutch.r_in_stable + ERR
+      && r < config.inner_clutch.r_out_stable - ERR
+      && z > i.sbear_z2 + ERR
+      && z < i.driver_z2 - ERR
+    {
       return i.part_driver;
     }
 
@@ -1728,7 +1748,19 @@ impl HubSaLikeCreator {
       if sat_dist > b.sat.profile.r_out + 3.0 + ERR
         || z > b.carrier.bottom_z2 + ERR && z < b.carrier.top_z1 - ERR
       {
-        return b.carrier.part_conn;
+        let mut bd = 0;
+        let mut bv = 0.0;
+
+        for i in 0..4 {
+          let conn_c = points2d::Point::from_angle((i as f32 + 0.5) * PI * 2.0 / 4.0);
+          let v = points2d::dot(proj, conn_c);
+          if v > bv {
+            bd = i;
+            bv = v;
+          }
+        }
+
+        return b.carrier.part_conn + bd as PartIndex;
       }
     }
 
@@ -1981,6 +2013,8 @@ impl HubSaLikeCreator {
     let r = proj.len();
     let a = f32::atan2(proj.y, proj.x);
 
+    let index = 0;
+
     let index = self.match_right_side(proj, pos.z, r, a, pos);
     if index != 0 {
       return index;
@@ -2008,15 +2042,15 @@ impl HubSaLikeCreator {
 
     let index = self.match_axle(proj, pos.z, r, a, pos);
     if index != 0 {
-      /*  if index == self.config.part_axle {
-        if proj.y > proj.x + ERR * 2.0.sqrt() {
+      if index == self.config.axle.part_axle {
+        if proj.y > ERR {
           return index;
-        } else if proj.y < proj.x - ERR * 2.0.sqrt() {
+        } else if proj.y < -ERR {
           return index + 1;
         } else {
           return 0;
         }
-      }*/
+      }
       return index;
     }
 
@@ -2024,7 +2058,7 @@ impl HubSaLikeCreator {
     if index != 0 {
       return index;
     }
-    // let index = self.match_stand(proj, pos.z, r, a, pos);
+    //  let index = self.match_stand(proj, pos.z, r, a, pos);
     if index != 0 {
       return index;
     }
