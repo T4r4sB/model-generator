@@ -487,7 +487,7 @@ mod config {
 
       let top_z2 = block2.carrier.bottom_z1 - 2.0 - GAP;
       let top_z1 = top_z2 - 2.0;
-      let bottom_z2 = top_z1 - sat2_width;
+      let bottom_z2 = top_z1 - sat1_width;
       let bottom_z1 = bottom_z2 - 2.0;
 
       let gear_w = ceil02(sat1_load * 0.5 * GEAR_WIDTH_FACTOR) + 1.0;
@@ -2110,7 +2110,7 @@ impl HubSaLikeCreator {
   }
 
   pub fn get_quality() -> usize {
-    192
+    392
   }
 
   pub fn get_size() -> f32 {
