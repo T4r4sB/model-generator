@@ -35,10 +35,10 @@ const COS0: f32 = 0.9396926;
 const TAN0: f32 = 0.36397022;
 const T0: f32 = 0.01490438;
 
-const GEAR_ERR: f32 = 0.06;
-const ERR: f32 = 0.1;
-//const GEAR_ERR: f32 = 0.00;
-//const ERR: f32 = 0.0;
+//const GEAR_ERR: f32 = 0.06;
+//const ERR: f32 = 0.1;
+const GEAR_ERR: f32 = 0.00;
+const ERR: f32 = 0.0;
 const GAP: f32 = 0.1;
 
 const BALL: f32 = 4.76;
@@ -380,13 +380,13 @@ mod config {
         + DISC_HOLE_D * 0.5
         + 2.0
         + GAP
-        + crate::hub_salike_creator::PawlSystem::in_to_contact();
+        + super::PawlSystem::in_to_contact();
       //  corpse_inner_r;
 
       let output_w = 8.0;
       assert!(
         contact_r * (output_w - SPRING_W * 0.5 - 2.0) * 1.5 >= output_moment,
-        "Output pawl is so weak!"
+        "Output pawl is so weak for contact r {contact_r} and moment {output_moment}!"
       );
 
       println!("output contact_r={contact_r}");
@@ -404,7 +404,7 @@ mod config {
       let output_pawl_z1 = disk_corpse_bottom - 2.0 - GAP - 2.0;
       let output_pawl_z2 = output_pawl_z1 + output_w;
 
-      let cup_z1 = output_pawl_z2 + GAP - 0.5 - SPRING_W;
+      let cup_z1 = output_pawl_z2 - 0.5 - SPRING_W;
       let cup_z2 = cup_z1 + 6.0;
 
       let traction = Traction {
@@ -512,7 +512,7 @@ mod config {
         part: part_block1 + 3000,
         r_out: ceil01(RING1.r_out) + 2.0,
         profile: RING1,
-        z1: (bottom_z2 + top_z1 - gear_w) * 0.5 - 0.5 - 1.5,
+        z1: (bottom_z1 + top_z1 - gear_w) * 0.5 - 0.5,
         z2: (bottom_z2 + top_z1 + gear_w) * 0.5 + 0.5,
       };
 
@@ -551,8 +551,8 @@ mod config {
         part_top_stable: block1.carrier.part_bottom,
         part_top_shifting: block1.carrier.part_bottom + 1,
 
-        r_in_shifting: 10.0 + GAP,
-        r_out_shifting: 12.0 + GAP,
+        r_in_shifting: clutch_r_in_stable - 4.0 - GAP * 2.0,
+        r_out_shifting: clutch_r_in_stable - 2.0 - GAP * 2.0,
         r_in_stable: clutch_r_in_stable,
         r_out_stable: clutch_r_in_stable + 2.0,
         top_z1: clutch1_z,
@@ -561,8 +561,8 @@ mod config {
         bottom_z2: clutch1_z,
       };
 
-      let ps_in = inner_clutch.r_out_stable + GAP;
-      let contact_r = ps_in + 7.5; // from PS impl
+      let ps_in = inner_clutch.r_out_stable + 2.0 + GAP;
+      let contact_r = ps_in + super::PawlSystem::in_to_contact();
       let z2 = block1.carrier.bottom_z1 - GAP;
       let output_w = 7.0;
       let z1 = z2 - output_w;
@@ -994,9 +994,6 @@ impl PawlSystem {
     if r > self.r_out - ERR {
       return PawlSystemResult::None;
     }
-    if z < self.iz1 + ERR || z > self.iz2 - ERR {
-      return PawlSystemResult::None;
-    }
     let proj = if self.revert { -proj.conj() } else { proj };
     let proj = points2d::complex_mul(proj, self.orientation.conj());
 
@@ -1006,6 +1003,10 @@ impl PawlSystem {
 
     if z > self.oz1 + ERR && z < self.oz2 - ERR && self.outside_clutch_impl(proj) {
       return PawlSystemResult::Out;
+    }
+
+    if z < self.iz1 + ERR || z > self.iz2 - ERR {
+      return PawlSystemResult::None;
     }
 
     let spring_z = match self.spring_pos {
@@ -1285,12 +1286,15 @@ impl HubSaLikeCreator {
     )
     .revert()
     .spring_pos(1)
+    .oz1(config.output_ps.z1 - 0.5)
     .oz2(config.output_ps.z2 - 0.5 - SPRING_W)
     .r_out(config.output_ps.contact_r + 5.0);
     let inner_ps =
       PawlSystem::new(config.inner_ps.contact_r, 9.0, config.inner_ps.z1, config.inner_ps.z2, 6)
         .revert()
         .spring_pos(1)
+        .oz1(config.inner_ps.z1 - 2.5)
+        .oz2(config.inner_ps.z2 - 2.0)
         .r_out(config.inner_ps.contact_r + 5.0);
     let houtput_ps = PawlSystem::new(
       config.houtput_ps.contact_r,
@@ -1480,9 +1484,6 @@ impl HubSaLikeCreator {
   ) -> PartIndex {
     let config = &self.config;
     let i = &config.input;
-    if z > i.driver_z2 {
-      return 0;
-    }
 
     let bri = SMALL_BEAR.d_out * 0.5;
     if r > AXLE_F + GAP + ERR && r < bri - ERR {
@@ -1538,10 +1539,13 @@ impl HubSaLikeCreator {
       return i.part_driver;
     }
 
-    if r > config.inner_clutch.r_in_stable + ERR
-      && r < config.inner_clutch.r_out_stable - ERR
+    if r > config.inner_clutch.r_in_stable - 2.0 - GAP + ERR
+      && r < config.inner_clutch.r_out_stable - 2.0 - GAP - ERR
       && z > i.sbear_z2 + ERR
-      && z < i.driver_z2 - ERR
+      && z < config.inner_clutch.bottom_z1 - 0.5 - ERR
+      && (z < config.inner_clutch.bottom_z1 - 2.5 - ERR || clutch::in6(proj))
+      && (z < config.axle.clutch2_z - AlongClutch::center_to_clutch_part_far() - 2.0 - ERR
+        || (pos.x + pos.y).abs() > 3.0 + ERR + GAP)
     {
       return i.part_driver;
     }
@@ -1600,6 +1604,14 @@ impl HubSaLikeCreator {
       && r < c.r_in + 2.0 - ERR
     {
       return c.part_bottom;
+    }
+
+    if r > b.ring.profile.r_in + ERR
+      && r < b.ring.r_out - ERR
+      && z > c.bottom_z1 - 2.5 + ERR
+      && z < c.bottom_z1 - ERR
+    {
+      return b.ring.part;
     }
 
     index
@@ -1802,7 +1814,7 @@ impl HubSaLikeCreator {
 
     if z > c.top_z1 + ERR + GAP * 0.5
       && z < c.top_z2 - ERR
-      && (r > c.r_in_stable + ERR || r > c.r_in_stable - 2.0 + ERR && clutch::out6gap(proj))
+      && (r > c.r_in_stable + ERR || r > c.r_in_stable - 2.0 - GAP + ERR && clutch::out6gap(proj))
       && r < c.r_out_stable - ERR
     {
       return c.part_top_stable;
@@ -1812,14 +1824,15 @@ impl HubSaLikeCreator {
       || z > c.top_z1 - 1.0 + ERR && clutch::in6_diag(proj, (c.top_z1 + 1.0 + ERR - z), a))
       && z < c.top_z2 - ERR - 1.5
       && r > c.r_in_shifting + ERR
-      && (r < c.r_out_shifting - ERR || r < c.r_out_shifting + 2.0 - ERR && clutch::in6gap(proj))
+      && (r < c.r_out_shifting - ERR
+        || r < c.r_out_shifting + 2.0 + GAP - ERR && clutch::in6gap(proj))
     {
       return c.part_top_shifting;
     }
 
-    if z > c.bottom_z1 + ERR
+    if z > c.bottom_z1 - 2.5 + ERR
       && z < c.bottom_z2 - ERR - GAP * 0.5
-      && (r > c.r_in_stable + ERR || r > c.r_in_stable - 2.0 + ERR && clutch::out6(proj))
+      && (r > c.r_in_stable + ERR || r > c.r_in_stable - 2.0 - GAP + ERR && clutch::out6(proj))
       && r < c.r_out_stable - ERR
     {
       return c.part_bottom_stable;
@@ -1830,7 +1843,8 @@ impl HubSaLikeCreator {
         || z < c.bottom_z2 + 1.0 - ERR
           && clutch::in6_diag(proj.conj(), (z - c.bottom_z2 - ERR + 1.0), -a))
       && r > c.r_in_shifting + ERR
-      && (r < c.r_out_shifting - ERR || r < c.r_out_shifting + 2.0 - ERR && clutch::in6gap(proj))
+      && (r < c.r_out_shifting - ERR
+        || r < c.r_out_shifting + 2.0 + GAP - ERR && clutch::in6gap(proj))
     {
       return c.part_bottom_shifting;
     }
@@ -1854,23 +1868,8 @@ impl HubSaLikeCreator {
     match self.inner_ps.get_part(proj, z, r) {
       PawlSystemResult::None => {}
       PawlSystemResult::In => return config.inner_ps.part_in,
-      PawlSystemResult::Out => {
-        if z < config.block1.carrier.bottom_z1 - GAP - 1.5 - ERR
-          || r > config.block1.ring.profile.r_in + ERR
-        {
-          return config.inner_ps.part_out;
-        }
-      }
+      PawlSystemResult::Out => return config.inner_ps.part_out,
       PawlSystemResult::Pawl(p) => return config.inner_ps.part_pawl + p as PartIndex,
-    }
-
-    if z > config.inner_ps.z1 - 3.5 + ERR
-      && (z > config.inner_ps.z1 - 1.5 + ERR || clutch::in6gap(proj))
-      && z < config.block1.carrier.bottom_z1 - GAP - 1.5 - ERR
-      && r < self.inner_ps.r_out - ERR
-      && self.inner_ps.outside_clutch(proj)
-    {
-      return config.inner_ps.part_out;
     }
 
     0
@@ -2110,7 +2109,7 @@ impl HubSaLikeCreator {
   }
 
   pub fn get_quality() -> usize {
-    392
+    192
   }
 
   pub fn get_size() -> f32 {
