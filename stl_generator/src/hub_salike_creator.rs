@@ -35,10 +35,10 @@ const COS0: f32 = 0.9396926;
 const TAN0: f32 = 0.36397022;
 const T0: f32 = 0.01490438;
 
-//const GEAR_ERR: f32 = 0.06;
-//const ERR: f32 = 0.1;
-const GEAR_ERR: f32 = 0.00;
-const ERR: f32 = 0.0;
+const GEAR_ERR: f32 = 0.06;
+const ERR: f32 = 0.1;
+//const GEAR_ERR: f32 = 0.00;
+//const ERR: f32 = 0.0;
 const GAP: f32 = 0.1;
 
 const BALL: f32 = 4.76;
@@ -275,6 +275,7 @@ mod config {
     pub part_outer_clutch_bottom_hard: PartIndex,
     pub part_outer_clutch_top_hard: PartIndex,
     pub part_outer_clutch_top_spring: PartIndex,
+    pub control_ball_z: f32,
     pub clutch1_z: f32,
     pub clutch2_z: f32,
   }
@@ -540,6 +541,7 @@ mod config {
 
       let clutch1_z = block1.sun.z1 - 1.0 - AlongClutch::center_to_border();
       let clutch2_z = clutch1_z - AlongClutch::center_to_spring_end() * 2.0 - 1.0;
+      let control_ball_z = (block1.sun.z2 + block2.sun.z1) * 0.5;
 
       let axle = Axle {
         part_axle,
@@ -547,6 +549,7 @@ mod config {
         part_clucth2: part_axle + 200,
         clutch1_z,
         clutch2_z,
+        control_ball_z,
         part_outer_clutch_bottom_spring: part_axle + 21,
         part_outer_clutch_bottom_hard: part_axle + 22,
         part_outer_clutch_top_hard: part_axle + 32,
@@ -1096,9 +1099,56 @@ impl PawlSystem {
   }
 }
 
+struct BallHole {
+  z_center: f32,
+}
+
+#[derive(PartialEq, Eq)]
+enum BallHoleResult {
+  None,
+  Hole,
+  Over(u8),
+  Ball(u8),
+}
+
+impl BallHole {
+  fn new(z_center: f32) -> Self {
+    Self { z_center }
+  }
+
+  fn get_part(&self, proj: points2d::Point, z: f32, r: f32, a: f32, pos: Point) -> BallHoleResult {
+    let z = z - self.z_center;
+    let (y, b) = if pos.y > 0.0 { (pos.y, 0) } else { (-pos.y, 1) };
+    let pos = Point { x: pos.x, y, z };
+    let bp = Point { x: 0.0, y: 1.0 + BALL * 0.5, z: 0.0 };
+
+    if (bp - pos).len() < BALL * 0.5 - ERR {
+      return BallHoleResult::Ball(b);
+    }
+    if (bp - pos).len() < BALL * 0.5 + ERR {
+      return BallHoleResult::Hole;
+    }
+
+    if z < 3.0 - -ERR && z > -3.0 + ERR {
+      let mut bp_check = pos;
+      bp_check.y = f32::min(bp_check.y, bp.y);
+      if (bp - bp_check).len() < BALL * 0.5 + ERR - GAP {
+        return BallHoleResult::Over(b);
+      }
+      if (bp - bp_check).len() < BALL * 0.5 + ERR + GAP {
+        return BallHoleResult::Hole;
+      }
+    }
+
+    return BallHoleResult::None;
+  }
+}
+
 struct AlongClutch {
   z_center: f32,
   extra_inner_width: f32,
+
+  ball_hole: BallHole,
 }
 
 enum AlongClutchResult {
@@ -1119,7 +1169,8 @@ enum AlongClutchResult {
 
 impl AlongClutch {
   fn new(z_center: f32, extra_inner_width: f32) -> Self {
-    Self { z_center, extra_inner_width }
+    let ball_hole = BallHole::new(z_center);
+    Self { z_center, extra_inner_width, ball_hole }
   }
 
   fn center_to_border() -> f32 {
@@ -1146,49 +1197,22 @@ impl AlongClutch {
     a: f32,
     pos: Point,
   ) -> AlongClutchResult {
+    if r < AXLE_BIG_R + ERR {
+      match self.ball_hole.get_part(proj, z, r, a, pos) {
+        BallHoleResult::None => {}
+        BallHoleResult::Hole | BallHoleResult::Over(_) => {
+          if r < AXLE_R + ERR && pos.y.abs() < AXLE_F + ERR {
+            return AlongClutchResult::Hole;
+          }
+        }
+        BallHoleResult::Ball(b) => return AlongClutchResult::Ball(b),
+      }
+    }
+
     let z = z - self.z_center;
     let pos = pos - Point::Z.scale(self.z_center);
-    let b1 = Point { x: 0.0, y: 1.0 + BALL * 0.5, z: 0.0 };
-    let b2 = Point { x: 0.0, y: -1.0 - BALL * 0.5, z: 0.0 };
-    if (b1 - pos).len() < BALL * 0.5 - ERR {
-      return AlongClutchResult::Ball(0);
-    }
-    if (b2 - pos).len() < BALL * 0.5 - ERR {
-      return AlongClutchResult::Ball(1);
-    }
-
-    if z < 7.0 - -ERR
-      && z > -7.0 + ERR
-      && r < AXLE_R - ERR
-      && pos.y.abs() < AXLE_F - ERR
-      && r > 2.5 + GAP + ERR
-    {
-      {
-        let mut bp_check = pos;
-        bp_check.y = f32::min(bp_check.y, b1.y);
-        if (b1 - bp_check).len() < BALL * 0.5 + ERR + GAP {
-          return AlongClutchResult::Hole;
-        }
-      }
-      {
-        let mut bp_check = pos;
-        bp_check.y = f32::max(bp_check.y, b2.y);
-        if (b2 - bp_check).len() < BALL * 0.5 + ERR + GAP {
-          return AlongClutchResult::Hole;
-        }
-      }
-
-      return AlongClutchResult::Axle;
-    }
 
     if r < 2.5 - ERR && z > -7.0 + ERR && z < 7.0 - ERR {
-      if (b1 - pos).len() < BALL * 0.5 + ERR {
-        return AlongClutchResult::Hole;
-      }
-      if (b2 - pos).len() < BALL * 0.5 + ERR {
-        return AlongClutchResult::Hole;
-      }
-
       return AlongClutchResult::Control;
     }
 
@@ -1282,6 +1306,7 @@ pub struct HubSaLikeCreator {
   output_ps: PawlSystem,
   houtput_ps: PawlSystem,
   inner_ps: PawlSystem,
+  control_ball_hole: BallHole,
   clutch1: AlongClutch,
   clutch2: AlongClutch,
 }
@@ -1292,7 +1317,7 @@ impl HubSaLikeCreator {
     let sections = vec![
       Section { kind: SectionKind::X, name: "x".to_owned() },
       Section { kind: SectionKind::Y, name: "y".to_owned() },
-      /*
+      
       Section { kind: SectionKind::Sweep(13.1), name: "sweep-outer-clutch".to_owned() },
       Section { kind: SectionKind::Z(config.block2.sat.z1 + 1.0), name: "block2".to_owned() },
       Section {
@@ -1304,7 +1329,7 @@ impl HubSaLikeCreator {
         kind: SectionKind::Z(config.inner_clutch.bottom_z1 - 2.0),
         name: "inner_clutch".to_owned(),
       },
-      */
+      
     ];
     let output_ps = PawlSystem::new(
       config.output_ps.contact_r,
@@ -1335,12 +1360,13 @@ impl HubSaLikeCreator {
     .revert()
     .spring_pos(1)
     .oz1(config.houtput_ps.z1 - 2.0)
-    .oz2(config.houtput_ps.z2 + 0.5)
+    .oz2(config.houtput_ps.z2 + 0.5 - 1.0 - SPRING_W)
     .iz2(config.houtput_ps.z2 + 2.0)
     .r_out(config.houtput_ps.contact_r + 5.0);
     let clutch1 = AlongClutch::new(config.axle.clutch1_z, 0.0);
     let clutch2 = AlongClutch::new(config.axle.clutch2_z, 1.0);
-    Self { sections, config, output_ps, inner_ps, houtput_ps, clutch1, clutch2 }
+    let control_ball_hole = BallHole::new(config.axle.control_ball_z);
+    Self { sections, config, output_ps, inner_ps, houtput_ps, clutch1, clutch2, control_ball_hole }
   }
 
   fn match_axle(&self, proj: points2d::Point, z: f32, r: f32, a: f32, pos: Point) -> PartIndex {
@@ -1411,6 +1437,34 @@ impl HubSaLikeCreator {
         && r < config.inner_clutch.r_in_shifting + 2.0 - ERR
       {
         return axle.part_outer_clutch_bottom_hard;
+      }
+
+      if r < AXLE_BIG_R + 2.0 + ERR && false {
+        let hr = self.control_ball_hole.get_part(proj, z, r, a, pos);
+        match hr {
+          BallHoleResult::None | BallHoleResult::Over(_) => {}
+          BallHoleResult::Hole => {
+            if r < AXLE_BIG_R + ERR {
+              return 0;
+            }
+          }
+          BallHoleResult::Ball(b) => return axle.part_clucth2 + 12 + b as PartIndex,
+        }
+
+        if z > axle.control_ball_z - 2.3 + ERR
+          && z < axle.control_ball_z + 2.3 - ERR
+          && r < AXLE_BIG_R + 2.0 + ERR
+        {
+          if pos.y > ERR && (r > AXLE_BIG_R + ERR || hr == BallHoleResult::Over(0)) {
+            return axle.part_clucth2 + 14;
+          } else if pos.y < ERR && r > AXLE_BIG_R + ERR && hr == BallHoleResult::None {
+            return axle.part_clucth2 + 15;
+          }
+        }
+        match hr {
+          BallHoleResult::Over(_) => return 0,
+          _ => {}
+        }
       }
 
       if r < 2.5 + GAP + ERR {
@@ -2011,7 +2065,7 @@ impl HubSaLikeCreator {
     if za > 1.5 + ERR + GAP
       && za < acf - ERR - GAP
       && r > pipe_out + ERR + GAP
-      && r < pipe_out + 4.0 + ERR + GAP * 2.0
+      && r < pipe_out + 4.0 - ERR + GAP * 2.0
     {
       return config.inner_ps.part_out + 1;
     }
