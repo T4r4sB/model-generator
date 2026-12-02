@@ -35,10 +35,10 @@ const COS0: f32 = 0.9396926;
 const TAN0: f32 = 0.36397022;
 const T0: f32 = 0.01490438;
 
-const GEAR_ERR: f32 = 0.06;
-const ERR: f32 = 0.1;
-//const GEAR_ERR: f32 = 0.00;
-//const ERR: f32 = 0.0;
+//const GEAR_ERR: f32 = 0.06;
+//const ERR: f32 = 0.1;
+const GEAR_ERR: f32 = 0.00;
+const ERR: f32 = 0.0;
 const GAP: f32 = 0.1;
 
 const BALL: f32 = 4.76;
@@ -565,7 +565,7 @@ mod config {
         r_out_stable: clutch_r_in_stable + 2.0,
         top_z1: clutch1_z,
         top_z2: block1.carrier.bottom_z2,
-        bottom_z1: clutch1_z - 7.0,
+        bottom_z1: clutch1_z - 7.4,
         bottom_z2: clutch1_z,
       };
 
@@ -589,7 +589,7 @@ mod config {
         z2,
       };
 
-      let z2 = axle.clutch2_z - 0.5 - GAP;
+      let z2 = axle.clutch2_z - 0.5 + GAP;
       let z1 = z2 - output_w;
 
       let houtput_ps = PawlSystem {
@@ -682,10 +682,12 @@ mod clutch {
 
   pub fn in_long_cut(p: points2d::Point) -> bool {
     (p.x * 0.6 - p.y * 0.8).abs() < 3.0 - ERR
+    // p.y > 0.0 && p.x.abs() < 3.0 - ERR
   }
 
   pub fn out_long_cut(p: points2d::Point) -> bool {
     (p.x * 0.6 - p.y * 0.8).abs() > 3.0 + ERR + GAP
+    // p.y < 0.0 || p.x.abs() > 3.0 + ERR
   }
 }
 
@@ -1320,7 +1322,7 @@ impl HubSaLikeCreator {
       PawlSystem::new(config.inner_ps.contact_r, 9.0, config.inner_ps.z1, config.inner_ps.z2, 6)
         .revert()
         .spring_pos(1)
-        .oz1(config.inner_ps.z1 - 2.0)
+        .oz1(config.inner_clutch.bottom_z2 - 4.0 - 1.5 - GAP * 2.0)
         .oz2(config.inner_ps.z2 - 1.5 - GAP)
         .r_out(config.inner_ps.contact_r + 5.0);
     let houtput_ps = PawlSystem::new(
@@ -1332,6 +1334,9 @@ impl HubSaLikeCreator {
     )
     .revert()
     .spring_pos(1)
+    .oz1(config.houtput_ps.z1 - 2.0)
+    .oz2(config.houtput_ps.z2 + 0.5)
+    .iz2(config.houtput_ps.z2 + 2.0)
     .r_out(config.houtput_ps.contact_r + 5.0);
     let clutch1 = AlongClutch::new(config.axle.clutch1_z, 0.0);
     let clutch2 = AlongClutch::new(config.axle.clutch2_z, 1.0);
@@ -1358,6 +1363,8 @@ impl HubSaLikeCreator {
         AlongClutchResult::BorderTop => return axle.part_clucth1 + 8,
       }
 
+      let za = z - axle.clutch2_z;
+
       match self.clutch2.get_part(proj, z, r, a, pos) {
         AlongClutchResult::None => {}
         AlongClutchResult::Hole => return 0,
@@ -1367,39 +1374,39 @@ impl HubSaLikeCreator {
         AlongClutchResult::BorderBottom => return axle.part_clucth2 + 1,
         AlongClutchResult::SpringKeepBottom => return axle.part_clucth2 + 2,
         AlongClutchResult::ClutchPartBottom => {
-          return if z - axle.clutch2_z < -AlongClutch::center_to_clutch_part_far() - ERR {
+          return if za < -AlongClutch::center_to_clutch_part_far() - ERR {
             axle.part_outer_clutch_bottom_spring
-          } else if z - axle.clutch2_z > -AlongClutch::center_to_clutch_part_far() + ERR {
+          } else if za > -AlongClutch::center_to_clutch_part_far() + ERR {
             axle.part_outer_clutch_bottom_hard
           } else {
             0
-          }
+          };
         }
         AlongClutchResult::ControlBottom => return axle.part_clucth2 + 4,
         AlongClutchResult::ControlTop => return axle.part_clucth2 + 5,
         AlongClutchResult::ClutchPartTop => {
-          return if z - axle.clutch2_z > AlongClutch::center_to_clutch_part_far() + ERR {
+          return if za > AlongClutch::center_to_clutch_part_far() + ERR {
             axle.part_outer_clutch_top_spring
-          } else if z - axle.clutch2_z < AlongClutch::center_to_clutch_part_far() - ERR {
+          } else if za < AlongClutch::center_to_clutch_part_far() - ERR {
             axle.part_outer_clutch_top_hard
           } else {
             0
-          }
+          };
         }
         AlongClutchResult::SpringKeepTop => return axle.part_clucth2 + 7,
         AlongClutchResult::BorderTop => {}
       }
 
-      if z - axle.clutch2_z > ERR
-        && z - axle.clutch2_z < AlongClutch::center_to_clutch_part_far() - ERR
+      if za > ERR
+        && za < AlongClutch::center_to_clutch_part_far() - ERR
         && r > 10.0 + ERR + GAP
         && r < config.inner_clutch.r_in_shifting + 2.0 - ERR
       {
         return axle.part_outer_clutch_top_hard;
       }
 
-      if z - axle.clutch2_z < -ERR
-        && z - axle.clutch2_z > -AlongClutch::center_to_clutch_part_far() + ERR
+      if za < -ERR
+        && za > -AlongClutch::center_to_clutch_part_far() + ERR
         && r > 10.0 + ERR + GAP
         && r < config.inner_clutch.r_in_shifting + 2.0 - ERR
       {
@@ -1604,7 +1611,7 @@ impl HubSaLikeCreator {
       && z > i.sbear_z2 + ERR
       && z < config.inner_clutch.bottom_z1 - GAP - ERR
       && (z < config.inner_clutch.bottom_z1 - 2.0 - GAP - ERR || clutch::in6(proj))
-      && (z < config.inner_clutch.bottom_z1 - 2.0 - GAP - 11.2 - ERR || clutch::out_long_cut(proj))
+      && (z < config.inner_clutch.bottom_z1 - 2.0 - GAP - 11.0 - ERR || clutch::out_long_cut(proj))
     {
       return i.part_driver;
     }
@@ -1944,10 +1951,15 @@ impl HubSaLikeCreator {
   ) -> PartIndex {
     let config = &self.config;
     let c = &config.houtput_ps;
+    let za = z - config.axle.clutch2_z;
 
     match self.houtput_ps.get_part(proj, z, r) {
       PawlSystemResult::None => {}
-      PawlSystemResult::In => return config.houtput_ps.part_in,
+      PawlSystemResult::In => {
+        if za < -0.5 - ERR + GAP || za < 1.5 - ERR + GAP && clutch::out6gap(proj) {
+          return config.houtput_ps.part_in;
+        }
+      }
       PawlSystemResult::Out => {
         if clutch::in_tr(proj, r, a, self.houtput_ps.r_out) {
           return config.houtput_ps.part_out;
@@ -1956,26 +1968,70 @@ impl HubSaLikeCreator {
       PawlSystemResult::Pawl(p) => return config.houtput_ps.part_pawl + p as PartIndex,
     }
 
-    if z > config.axle.clutch2_z - AlongClutch::center_to_clutch_part_far() - 1.0 + ERR
-      && z < config.axle.clutch2_z + AlongClutch::center_to_clutch_part_far() + 1.0 - ERR
+    let acf = AlongClutch::center_to_clutch_part_far();
+    let pipe_in = config.inner_clutch.r_in_shifting + 2.0 + GAP;
+    let pipe_out = config.inner_clutch.r_in_shifting + 4.0 + GAP;
+
+    if za > -acf - 1.0 + ERR
+      && za < acf + 1.0 - ERR
       && r > 10.0 + GAP + ERR
       && r < config.inner_clutch.r_out_stable - ERR
-      && (r < config.inner_clutch.r_in_shifting + 2.0 - GAP - ERR
-        || r > config.inner_clutch.r_in_shifting + 4.0 + GAP * 2.0 + ERR
-        || clutch::in_long_cut(proj))
+      && (r < pipe_in - GAP - ERR || r > pipe_out + GAP + ERR || clutch::in_long_cut(proj))
     {
-      if z < config.axle.clutch2_z - AlongClutch::center_to_clutch_part_far() - ERR {
+      if za < -acf - ERR {
         return config.axle.part_outer_clutch_bottom_spring;
       }
-      if z < config.axle.clutch2_z - ERR && z > config.axle.clutch2_z - 1.5 + ERR {
+      if za < -ERR && (za > -acf + ERR && r < pipe_out - ERR || za > -1.5 + ERR) {
         return config.axle.part_outer_clutch_bottom_hard;
       }
-      if z > config.axle.clutch2_z + ERR && z < config.axle.clutch2_z + 1.5 - ERR {
+      if za > ERR && (za < acf - ERR && r < pipe_out - ERR || za < 1.5 - ERR) {
         return config.axle.part_outer_clutch_top_hard;
       }
-      if z > config.axle.clutch2_z + AlongClutch::center_to_clutch_part_far() + ERR {
+      if za > acf + ERR {
         return config.axle.part_outer_clutch_top_spring;
       }
+    }
+
+    if za > -acf + ERR + GAP
+      && za < -1.5 - ERR - GAP
+      && r > pipe_out + ERR + GAP
+      && self.houtput_ps.in_ring(proj, r)
+    {
+      return config.houtput_ps.part_in;
+    }
+
+    if za > -acf + ERR + GAP
+      && (za < -0.5 - ERR + GAP || za < 1.5 - ERR + GAP && clutch::out6gap(proj))
+      && r > pipe_out + 2.0 + ERR + GAP * 2.0
+      && self.houtput_ps.in_ring(proj, r)
+    {
+      return config.houtput_ps.part_in;
+    }
+
+    if za > 1.5 + ERR + GAP
+      && za < acf - ERR - GAP
+      && r > pipe_out + ERR + GAP
+      && r < pipe_out + 4.0 + ERR + GAP * 2.0
+    {
+      return config.inner_ps.part_out + 1;
+    }
+
+    if (za > 1.5 + ERR + GAP || za > -0.5 + ERR + GAP && clutch::in6gap(proj))
+      && (z < config.inner_clutch.bottom_z2 - 4.0 - 1.5 - GAP * 2.0 - ERR
+        || z < config.inner_clutch.bottom_z2 - 2.0 - 1.5 - GAP * 2.0 - ERR && clutch::in6(proj))
+      && r > pipe_out + 2.0 + ERR + GAP * 2.0
+      && r < pipe_out + 4.0 - ERR + GAP * 2.0
+    {
+      return config.inner_ps.part_out + 1;
+    }
+
+    if z > config.inner_clutch.bottom_z2 - 4.0 - 1.5 - GAP * 2.0 + ERR
+      && z < config.inner_clutch.bottom_z2 - 2.0 - 1.5 - GAP * 2.0 - ERR
+      && (r > pipe_out + 4.0 + ERR + GAP * 2.0
+        || r > pipe_out + 2.0 + ERR + GAP * 2.0 && clutch::out6(proj))
+      && r < self.inner_ps.r_out - ERR
+    {
+      return config.inner_ps.part_out;
     }
 
     0
@@ -2190,7 +2246,7 @@ impl HubSaLikeCreator {
   }
 
   pub fn get_quality() -> usize {
-    192
+    392
   }
 
   pub fn get_size() -> f32 {
