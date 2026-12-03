@@ -215,11 +215,7 @@ impl ContourTopology {
       e2c: &mut [usize],
     ) -> usize {
       let prev_e = sorted_e.upper_bound(edge, BAD_EDGE);
-      if prev_e == BAD_EDGE {
-        if_fail
-      } else {
-        get_e2c(prev_e, e2c)
-      }
+      if prev_e == BAD_EDGE { if_fail } else { get_e2c(prev_e, e2c) }
     }
 
     for v in 0..self.vertices.len() {
@@ -306,7 +302,7 @@ impl ContourTopology {
     }
   }
 
-  pub fn remove_trash(&mut self) {
+  pub fn remove_trash(&mut self, min_square: f32) {
     let mut next = Vec::new();
     next.resize(self.vertices.len(), BAD_VERTEX);
     #[derive(Debug, Copy, Clone, Eq, PartialEq)]
@@ -333,6 +329,7 @@ impl ContourTopology {
       let mut cur = i;
       loop {
         let e = self.edges[cur];
+
         in_process.push(cur);
         sq += cross(self.vertices[e.begin], self.vertices[e.end]);
         cur = next[e.end];
@@ -340,7 +337,7 @@ impl ContourTopology {
           break;
         }
       }
-      let bad = sq.abs() < 5.0;
+      let bad = in_process.len() < 3 || sq.abs() < min_square;
       for &e in &in_process {
         visited[e] = if bad { EdgeResult::BAD } else { EdgeResult::GOOD };
         skipped_v[self.edges[e].begin] = bad;
